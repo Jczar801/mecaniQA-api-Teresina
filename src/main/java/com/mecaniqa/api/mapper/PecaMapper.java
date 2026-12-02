@@ -2,11 +2,19 @@ package com.mecaniqa.api.mapper;
 
 import com.mecaniqa.api.dto.PecaDTO;
 import com.mecaniqa.api.model.Peca;
+import org.springframework.stereotype.Component;
 
-public final class PecaMapper {
-    private PecaMapper() {}
-    public static Peca toModel(PecaDTO origem) {
+@Component
+public class PecaMapper {
+
+    public Peca toModel(PecaDTO origem) {
         Peca destino = new Peca();
+        copiarCamposEditaveis(origem, destino);
+        return destino;
+    }
+
+    /** Copia para uma peça já existente os campos que o cliente pode alterar (código e datas ficam com o servidor). */
+    public void copiarCamposEditaveis(PecaDTO origem, Peca destino) {
         destino.setCodigoBarras(origem.getCodigoBarras());
         destino.setFornecedorMarca(origem.getFornecedorMarca());
         destino.setQuantidadeEstoque(origem.getQuantidadeEstoque());
@@ -15,9 +23,9 @@ public final class PecaMapper {
         destino.setTamanho(origem.getTamanho());
         destino.setCor(origem.getCor());
         destino.setCategoria(origem.getCategoria());
-        return destino;
     }
-    public static PecaDTO toDTO(Peca origem) {
+
+    public PecaDTO toDTO(Peca origem) {
         PecaDTO destino = new PecaDTO();
         destino.setCodigo(origem.getCodigo());
         destino.setCodigoBarras(origem.getCodigoBarras());

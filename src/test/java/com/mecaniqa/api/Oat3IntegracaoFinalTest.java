@@ -2,7 +2,7 @@ package com.mecaniqa.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mecaniqa.api.db.DatabaseConnection;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -10,23 +10,20 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Cenário de teste (24/10): executar as requisições (via Collection/API) e validar
- * diretamente no MySQL se a inserção e os relacionamentos foram cadastrados corretamente.
+ * Cenário de teste da OAT 3, mantido após a migração para JPA: executar as requisições pela API
+ * e conferir direto nas tabelas do MySQL se as inserções e os relacionamentos foram gravados.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 class Oat3IntegracaoFinalTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired EntityManager entityManager;
 
     private JsonNode enviar(MockHttpServletRequestBuilder request, String body, int status) throws Exception {
         String resposta = mvc.perform(request.contentType("application/json").content(body))
@@ -47,46 +44,30 @@ class Oat3IntegracaoFinalTest {
                 "{\"descricao\":\"OAT3\",\"codigosServicos\":[" + servico + "],\"codigosPedidosPecas\":[" + pedido + "]}", 201)
                 .get("codigo").asLong();
 
-        try (Connection conexao = DatabaseConnection.obter()) {
-            assertTrue(existe(conexao, "SELECT 1 FROM peca WHERE codigo = ?", peca));
-            assertTrue(existe(conexao, "SELECT 1 FROM servico WHERE codigo = ?", servico));
-            assertTrue(existe(conexao, "SELECT 1 FROM pedido_pecas WHERE codigo = ?", pedido));
-            assertTrue(existe(conexao, "SELECT 1 FROM ordem_servico WHERE codigo = ?", os));
-            assertTrue(existeRelacionamentoItem(conexao, pedido, peca, 2));
-            assertTrue(existeRelacionamento(conexao,
-                    "SELECT 1 FROM ordem_servico_servico WHERE ordem_servico_codigo = ? AND servico_codigo = ?", os, servico));
-            assertTrue(existeRelacionamento(conexao,
-                    "SELECT 1 FROM ordem_servico_pedido_pecas WHERE ordem_servico_codigo = ? AND pedido_pecas_codigo = ?", os, pedido));
-        }
+        assertEquals(1, contar("SELECT COUNT(*) FROM peca WHERE codigo = ?1", peca));
+        assertEquals(1, contar("SELECT COUNT(*) FROM servico WHERE codigo = ?1", servico));
+        assertEquals(1, contar("SELECT COUNT(*) FROM pedido_pecas WHERE codigo = ?1", pedido));
+        assertEquals(1, contar("SELECT COUNT(*) FROM ordem_servico WHERE codigo = ?1", os));
+        assertEquals(1, contar("SELECT COUNT(*) FROM item_pedido WHERE pedido_codigo = ?1 AND peca_codigo = ?2 AND quantidade = 2",
+                pedido, peca));
+        assertEquals(1, contar("SELECT COUNT(*) FROM ordem_servico_servico WHERE ordem_servico_codigo = ?1 AND servico_codigo = ?2",
+                os, servico));
+        assertEquals(1, contar("SELECT COUNT(*) FROM ordem_servico_pedido_pecas WHERE ordem_servico_codigo = ?1 AND pedido_pecas_codigo = ?2",
+                os, pedido));
     }
 
-    private boolean existe(Connection conexao, String sql, long codigo) throws Exception {
-        try (PreparedStatement comando = conexao.prepareStatement(sql)) {
-            comando.setLong(1, codigo);
-            try (ResultSet resultado = comando.executeQuery()) {
-                return resultado.next();
-            }
-        }
+    @Test void excluirPecaVinculadaAPedidoRetorna409() throws Exception {
+        long peca = enviar(post("/api/pecas"), "{\"categoria\":\"FREIOS\"}", 201).get("codigo").asLong();
+        long pedido = enviar(post("/api/pedidos-pecas"), "{}", 201).get("codigo").asLong();
+        enviar(post("/api/pedidos-pecas/" + pedido + "/itens"), "{\"codigoPeca\":" + peca + ",\"quantidade\":1}", 200);
+        JsonNode erro = enviar(delete("/api/pecas/" + peca), "", 409);
+        assertEquals(409, erro.get("status").asInt());
+        mvc.perform(get("/api/pecas/" + peca)).andExpect(status().isOk());
     }
 
-    private boolean existeRelacionamento(Connection conexao, String sql, long a, long b) throws Exception {
-        try (PreparedStatement comando = conexao.prepareStatement(sql)) {
-            comando.setLong(1, a);
-            comando.setLong(2, b);
-            try (ResultSet resultado = comando.executeQuery()) {
-                return resultado.next();
-            }
-        }
-    }
-
-    private boolean existeRelacionamentoItem(Connection conexao, long pedido, long peca, int quantidade) throws Exception {
-        try (PreparedStatement comando = conexao.prepareStatement(
-                "SELECT quantidade FROM item_pedido WHERE pedido_codigo = ? AND peca_codigo = ?")) {
-            comando.setLong(1, pedido);
-            comando.setLong(2, peca);
-            try (ResultSet resultado = comando.executeQuery()) {
-                return resultado.next() && resultado.getInt("quantidade") == quantidade;
-            }
-        }
+    private long contar(String sql, Object... parametros) {
+        var consulta = entityManager.createNativeQuery(sql);
+        for (int i = 0; i < parametros.length; i++) consulta.setParameter(i + 1, parametros[i]);
+        return ((Number) consulta.getSingleResult()).longValue();
     }
 }

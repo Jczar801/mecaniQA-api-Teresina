@@ -4,10 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mecaniqa.api.model.*;
 import com.mecaniqa.api.repository.*;
+import com.mecaniqa.api.service.*;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
@@ -21,6 +23,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class Oat2IntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired PedidoPecasRepository pedidos;
+    @Autowired PecaRepository pecas;
+    @Autowired ApplicationContext contexto;
 
     private JsonNode enviar(MockHttpServletRequestBuilder request, String body, int status) throws Exception {
         String resposta = mvc.perform(request.contentType("application/json").content(body))
@@ -43,10 +48,10 @@ class Oat2IntegrationTest {
         assertEquals(2, pedido.get("itens").size());
         pedido = enviar(post("/api/pedidos-pecas/" + id + "/itens"), "{\"codigoPeca\":" + primeira + ",\"quantidade\":4}", 200);
         assertEquals(6, pedido.get("itens").get(0).get("quantidade").asInt());
-        PedidoPecas model = PedidoPecasRepository.getInstance().findById(id).orElseThrow();
+        PedidoPecas model = pedidos.findComItensByCodigo(id).orElseThrow();
         assertSame(model, model.getItens().get(0).getPedido());
         assertFalse(pedido.get("itens").get(0).has("pedido"));
-        assertEquals(10, PecaRepository.getInstance().findById(primeira).orElseThrow().getQuantidadeEstoque());
+        assertEquals(10, pecas.findById(primeira).orElseThrow().getQuantidadeEstoque());
         for (StatusPedidoPecas status : StatusPedidoPecas.values()) {
             assertEquals(status.name(), enviar(patch("/api/pedidos-pecas/" + id + "/status"),
                     "{\"status\":\"" + status + "\"}", 200).get("status").asText());
@@ -74,10 +79,10 @@ class Oat2IntegrationTest {
             enviar(post(rota), body, 400);
         }
         enviar(post(rota), "{\"codigoPeca\":99999999,\"quantidade\":1}", 404);
-        assertTrue(PedidoPecasRepository.getInstance().findById(pedido).orElseThrow().getItens().isEmpty());
+        assertTrue(pedidos.findComItensByCodigo(pedido).orElseThrow().getItens().isEmpty());
         enviar(post(rota), "{\"codigoPeca\":" + peca + ",\"quantidade\":2147483647}", 200);
         enviar(post(rota), "{\"codigoPeca\":" + peca + ",\"quantidade\":1}", 400);
-        assertEquals(Integer.MAX_VALUE, PedidoPecasRepository.getInstance().findById(pedido).orElseThrow().getItens().get(0).getQuantidade());
+        assertEquals(Integer.MAX_VALUE, pedidos.findComItensByCodigo(pedido).orElseThrow().getItens().get(0).getQuantidade());
         for (String body : new String[]{"{}", "{\"status\":null}", "{\"status\":\"INVALIDO\"}"}) {
             enviar(patch("/api/pedidos-pecas/" + pedido + "/status"), body, 400);
             enviar(patch("/api/ordens-servico/99999999/status"), body, 400);
@@ -126,7 +131,7 @@ class Oat2IntegrationTest {
         }
     }
 
-    @Test void builderCriaInstanciasIndependentesERepositoriosSaoSingletons() {
+    @Test void builderCriaInstanciasIndependentesEBeansSaoGerenciadosPeloSpring() {
         OrdemServico.Builder builder = OrdemServico.builder().descricao("Revisão");
         OrdemServico primeira = builder.build();
         builder.adicionarServico(new Servico());
@@ -134,16 +139,18 @@ class Oat2IntegrationTest {
         assertTrue(primeira.getServicos().isEmpty());
         assertEquals(1, segunda.getServicos().size());
         assertThrows(UnsupportedOperationException.class, () -> primeira.getServicos().add(new Servico()));
-        assertSame(OrdemServicoRepository.getInstance(), OrdemServicoRepository.getInstance());
-        assertSame(PedidoPecasRepository.getInstance(), PedidoPecasRepository.getInstance());
+        // OAT 4: o ciclo de vida é do container IoC do Spring (escopo singleton), não mais de getInstance().
+        assertSame(contexto.getBean(OrdemServicoRepository.class), contexto.getBean(OrdemServicoRepository.class));
+        assertSame(contexto.getBean(PedidoPecasService.class), contexto.getBean(PedidoPecasService.class));
     }
 
     @Test void ordemServicoSoPodeSerConstruidaPeloBuilder() throws Exception {
-        Constructor<?>[] construtores = OrdemServico.class.getDeclaredConstructors();
-        assertEquals(1, construtores.length);
-        assertTrue(Modifier.isPrivate(construtores[0].getModifiers()));
-        assertArrayEquals(new Class<?>[]{OrdemServico.Builder.class}, construtores[0].getParameterTypes());
-        assertThrows(NoSuchMethodException.class, () -> OrdemServico.class.getDeclaredConstructor());
+        // Nenhum construtor público: o do Builder é privado e o sem argumentos é protegido (exigência do JPA).
+        for (Constructor<?> construtor : OrdemServico.class.getDeclaredConstructors()) {
+            assertFalse(Modifier.isPublic(construtor.getModifiers()));
+        }
+        assertTrue(Modifier.isPrivate(OrdemServico.class.getDeclaredConstructor(OrdemServico.Builder.class).getModifiers()));
+        assertTrue(Modifier.isProtected(OrdemServico.class.getDeclaredConstructor().getModifiers()));
         Constructor<?> construtorDoBuilder = OrdemServico.Builder.class.getDeclaredConstructor();
         assertTrue(Modifier.isPrivate(construtorDoBuilder.getModifiers()));
         assertTrue(Modifier.isStatic(OrdemServico.Builder.class.getModifiers()));

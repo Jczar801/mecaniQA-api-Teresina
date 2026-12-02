@@ -1,21 +1,57 @@
 package com.mecaniqa.api.model;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 
+@Entity
+@Table(name = "peca")
 public class Peca {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "codigo")
     private Long codigo;
+
+    @Column(name = "codigo_barras", length = 50)
     private String codigoBarras;
+
+    @Column(name = "fornecedor_marca", length = 100)
     private String fornecedorMarca;
+
+    @Column(name = "quantidade_estoque")
     private Integer quantidadeEstoque;
+
+    @Column(name = "preco_custo", columnDefinition = "DECIMAL(10,2)")
     private Double precoCusto;
+
+    @Column(name = "preco_venda", columnDefinition = "DECIMAL(10,2)")
     private Double precoVenda;
+
+    @Column(name = "data_cadastro", updatable = false)
     private LocalDateTime dataCadastro;
+
+    @Column(name = "data_ultima_atualizacao")
     private LocalDateTime dataUltimaAtualizacao;
+
+    @Column(name = "tamanho", length = 30)
     private String tamanho;
+
+    @Column(name = "cor", length = 30)
     private String cor;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "categoria", columnDefinition = "VARCHAR(20)")
     private CategoriaPeca categoria;
 
+    /** Construtor padrão exigido pelo JPA. */
     public Peca() {}
+
     public Long getCodigo() { return codigo; }
     public void setCodigo(Long codigo) { this.codigo = codigo; }
     public String getCodigoBarras() { return codigoBarras; }

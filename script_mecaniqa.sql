@@ -1,5 +1,6 @@
--- Script de banco de dados da MecâniQA (OAT 3)
--- Banco de dados oficial: MySQL. Acesso via JDBC puro (sem ORM/JPA/Hibernate).
+-- Script de banco de dados da MecâniQA (OAT 3, mantido na OAT 4)
+-- Banco de dados oficial: MySQL. Desde a OAT 4 o acesso é feito por Spring Data JPA/Hibernate,
+-- que cria este mesmo schema automaticamente (ddl-auto=update). O script continua útil para criação manual.
 
 CREATE DATABASE IF NOT EXISTS mecaniqa;
 USE mecaniqa;
